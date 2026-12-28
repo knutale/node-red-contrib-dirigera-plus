@@ -25,14 +25,8 @@ This fork brings the two together.
 - Messages arriving while Node-RED starts now wait for the login to the hub
   instead of failing.
 - Reading a specific device always fetches fresh data from the hub.
-- The type dropdown and device names use `deviceType` (fallback: `type`).
+- Device names in the dropdown start with `deviceType` (fallback: `type`).
 - Error messages for a missing config node or hub connection are more specific.
-
-### Known issues
-- Room control can fail with `getRoom cant find room name or id` for devices
-  whose `deviceType` differs from their `type`, because the underlying library
-  filters rooms by `type`.
-- The existing test for an empty config still expects the old error message.
 
 ## 1.0.0
 First release of `node-red-contrib-dirigera-plus`, forked from

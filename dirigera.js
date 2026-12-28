@@ -116,11 +116,16 @@ module.exports = function (RED) {
             continue
           }
 
+          // node-dirigera-promise filters rooms by device.type, so the room
+          // list must use the same key.
+          const roomType =
+            device.type || effectiveType
+
           const roomID =
             device.room?.id || ''
 
-          if (!result[effectiveType]) {
-            result[effectiveType] = [
+          if (!result[roomType]) {
+            result[roomType] = [
               {
                 name: 'Override (msg.roomId)',
                 id: 'overrideRoom'
@@ -131,11 +136,11 @@ module.exports = function (RED) {
               }
             ]
           } else if (
-            !result[effectiveType].some(
+            !result[roomType].some(
               item => item.id === roomID
             )
           ) {
-            result[effectiveType].push({
+            result[roomType].push({
               name: roomName,
               id: roomID
             })
@@ -270,32 +275,32 @@ module.exports = function (RED) {
     // --- REST client (unchanged) ---
     if (!node.credentials.hubAddress || !node.credentials.hubAccessCode) return
     const dirigeraHub = new DirigeraHub({
-        hubAddress: node.credentials.hubAddress,
-        access_token: node.credentials.hubAccessCode,
-        debug: 0
+      hubAddress: node.credentials.hubAddress,
+      access_token: node.credentials.hubAccessCode,
+      debug: 0
+    })
+
+    // Store the login promise so control nodes can wait for the
+    // asynchronous DIRIGERA initialization during Node-RED startup.
+    node.dirigeraReady = dirigeraHub.logIn()
+      .then(() => {
+        node.dirigeraClient = dirigeraHub
+        node.lastError = ''
+        return dirigeraHub
       })
+      .catch((error) => {
+        node.dirigeraClient = undefined
+        node.lastError = String(error) || ''
 
-      // Store the login promise so control nodes can wait for the
-      // asynchronous DIRIGERA initialization during Node-RED startup.
-      node.dirigeraReady = dirigeraHub.logIn()
-        .then(() => {
-          node.dirigeraClient = dirigeraHub
-          node.lastError = ''
-          return dirigeraHub
-        })
-        .catch((error) => {
-          node.dirigeraClient = undefined
-          node.lastError = String(error) || ''
-
-          node.error(
-            'Dirigera config error: ' +
+        node.error(
+          'Dirigera config error: ' +
             node.lastError
-          )
+        )
 
-          // Resolve with null instead of leaving an unhandled rejected
-          // promise when no control node is currently waiting.
-          return null
-        })
+        // Resolve with null instead of leaving an unhandled rejected
+        // promise when no control node is currently waiting.
+        return null
+      })
   }
   RED.nodes.registerType('dirigera-config', DirigeraConfigNode, {
     credentials: {
@@ -313,37 +318,37 @@ module.exports = function (RED) {
       node.status({ fill: '', text: '' })
       try {
         if (!node.server) {
-            throw new Error(
-              'DIRIGERA config node not found'
-            )
-          }
+          throw new Error(
+            'DIRIGERA config node not found'
+          )
+        }
 
-          // The config node initializes the REST client asynchronously.
-          // Messages arriving during Node-RED startup wait for that login.
-          if (
-            !node.server.dirigeraClient &&
+        // The config node initializes the REST client asynchronously.
+        // Messages arriving during Node-RED startup wait for that login.
+        if (
+          !node.server.dirigeraClient &&
             node.server.dirigeraReady
-          ) {
-            node.status({
-              fill: 'yellow',
-              shape: 'ring',
-              text: 'waiting for DIRIGERA'
-            })
+        ) {
+          node.status({
+            fill: 'yellow',
+            shape: 'ring',
+            text: 'waiting for DIRIGERA'
+          })
 
-            await node.server.dirigeraReady
-          }
+          await node.server.dirigeraReady
+        }
 
-          if (!node.server.dirigeraClient) {
-            const lastError =
+        if (!node.server.dirigeraClient) {
+          const lastError =
               node.server.lastError
                 ? ': ' + node.server.lastError
                 : ''
 
-            throw new Error(
-              'DIRIGERA client unavailable' +
+          throw new Error(
+            'DIRIGERA client unavailable' +
               lastError
-            )
-          }
+          )
+        }
         if (node.config.choiceId === -1) {
           throw new Error('Choices error in dropdowns or config error')
         }
