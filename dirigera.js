@@ -41,23 +41,118 @@ module.exports = function (RED) {
     }
     try {
       const result = { specificDevice: [] }
-      const devices = await node.dirigeraClient.getDevice()
+
+      const devices =
+        await node.dirigeraClient.getDevice(
+          null,
+          true
+        )
+
+      // GRILLPLATS besteht in DIRIGERA aus zwei Objekten:
+      //
+      // outlet           = Schalten
+      // electricalSensor = Energie- und Leistungswerte
+      //
+      // Beide besitzen dieselbe relationId.
+      const outletsByRelationId = new Map()
+
       for (const device of devices) {
-        try {
-          const roomName = device.room?.name || '(no room defined)'
-          result.specificDevice.push({ name: `${device.type || ''} - ${roomName} - ${device.attributes.customName || ''}`, id: device.id })
-          if (device.type === 'gateway') continue
-          const roomID = device.room?.id || ''
-          if (!result[device.type]) {
-            result[device.type] = [{ name: 'Override (msg.roomId)', id: 'overrideRoom' }, { name: roomName, id: roomID }]
-          } else if (!result[device.type].some(item => item.id === roomID)) {
-            result[device.type].push({ name: roomName, id: roomID })
-          }
-        } catch (error) {
-          console.error('/ikeaDirigera/dirigera-API-Error:', error, device)
+        const isOutlet =
+          device.type === 'outlet' ||
+          device.deviceType === 'outlet'
+
+        if (
+          isOutlet &&
+          device.relationId
+        ) {
+          outletsByRelationId.set(
+            device.relationId,
+            device
+          )
         }
       }
-      result.specificDevice.sort((a, b) => a.name.localeCompare(b.name))
+
+      for (const device of devices) {
+        try {
+          const effectiveType =
+            device.deviceType ||
+            device.type ||
+            'unknown'
+
+          // Einen einem Outlet zugeordneten Messkanal nicht
+          // als separates Gerät im Dropdown anzeigen.
+          if (
+            effectiveType === 'electricalSensor' &&
+            device.relationId &&
+            outletsByRelationId.has(
+              device.relationId
+            )
+          ) {
+            continue
+          }
+
+          const roomName =
+            device.room?.name ||
+            '(no room defined)'
+
+          const deviceName =
+            device.attributes?.customName ||
+            device.attributes?.model ||
+            device.id
+
+          result.specificDevice.push({
+            name:
+              effectiveType +
+              ' - ' +
+              roomName +
+              ' - ' +
+              deviceName,
+
+            id:
+              device.id
+          })
+
+          if (effectiveType === 'gateway') {
+            continue
+          }
+
+          const roomID =
+            device.room?.id || ''
+
+          if (!result[effectiveType]) {
+            result[effectiveType] = [
+              {
+                name: 'Override (msg.roomId)',
+                id: 'overrideRoom'
+              },
+              {
+                name: roomName,
+                id: roomID
+              }
+            ]
+          } else if (
+            !result[effectiveType].some(
+              item => item.id === roomID
+            )
+          ) {
+            result[effectiveType].push({
+              name: roomName,
+              id: roomID
+            })
+          }
+        } catch (error) {
+          console.error(
+            '/ikeaDirigera/dirigera-API-Error:',
+            error,
+            device
+          )
+        }
+      }
+
+      result.specificDevice.sort(
+        (a, b) =>
+          a.name.localeCompare(b.name)
+      )
       result.specificDevice.unshift({ name: 'Override (msg.deviceId)', id: 'overrideDevice' })
       const scenes = await node.dirigeraClient.getScene()
       result.scene = scenes.map(scene => ({ name: scene.info.name, id: scene.id }))
@@ -174,15 +269,33 @@ module.exports = function (RED) {
 
     // --- REST client (unchanged) ---
     if (!node.credentials.hubAddress || !node.credentials.hubAccessCode) return
-    const dirigeraHub = new DirigeraHub({ hubAddress: node.credentials.hubAddress, access_token: node.credentials.hubAccessCode, debug: 0 })
-    dirigeraHub.logIn().then(() => {
-      node.dirigeraClient = dirigeraHub
-      node.lastError = ''
-    }).catch((error) => {
-      node.dirigeraClient = undefined
-      node.error('Dirigera config error: ' + error)
-      node.lastError = String(error) || ''
-    })
+    const dirigeraHub = new DirigeraHub({
+        hubAddress: node.credentials.hubAddress,
+        access_token: node.credentials.hubAccessCode,
+        debug: 0
+      })
+
+      // Store the login promise so control nodes can wait for the
+      // asynchronous DIRIGERA initialization during Node-RED startup.
+      node.dirigeraReady = dirigeraHub.logIn()
+        .then(() => {
+          node.dirigeraClient = dirigeraHub
+          node.lastError = ''
+          return dirigeraHub
+        })
+        .catch((error) => {
+          node.dirigeraClient = undefined
+          node.lastError = String(error) || ''
+
+          node.error(
+            'Dirigera config error: ' +
+            node.lastError
+          )
+
+          // Resolve with null instead of leaving an unhandled rejected
+          // promise when no control node is currently waiting.
+          return null
+        })
   }
   RED.nodes.registerType('dirigera-config', DirigeraConfigNode, {
     credentials: {
@@ -199,27 +312,234 @@ module.exports = function (RED) {
       node.server = RED.nodes.getNode(config.server)
       node.status({ fill: '', text: '' })
       try {
-        if (!node.server || !node.server.dirigeraClient) {
-          const lastError = node.server && node.server.lastError ? ': ' + node.server.lastError : ''
-          throw new Error('Unknown config error' + lastError)
-        }
+        if (!node.server) {
+            throw new Error(
+              'DIRIGERA config node not found'
+            )
+          }
+
+          // The config node initializes the REST client asynchronously.
+          // Messages arriving during Node-RED startup wait for that login.
+          if (
+            !node.server.dirigeraClient &&
+            node.server.dirigeraReady
+          ) {
+            node.status({
+              fill: 'yellow',
+              shape: 'ring',
+              text: 'waiting for DIRIGERA'
+            })
+
+            await node.server.dirigeraReady
+          }
+
+          if (!node.server.dirigeraClient) {
+            const lastError =
+              node.server.lastError
+                ? ': ' + node.server.lastError
+                : ''
+
+            throw new Error(
+              'DIRIGERA client unavailable' +
+              lastError
+            )
+          }
         if (node.config.choiceId === -1) {
           throw new Error('Choices error in dropdowns or config error')
         }
         if (node.config.choiceType === 'scene') {
           await node.server.dirigeraClient.triggerScene(node.config.choiceId)
         } else if (node.config.choiceType === 'specificDevice') {
-          let deviceId = node.config.choiceId
-          if (node.config.choiceId === 'overrideDevice') {
-            if (!msg.deviceId) throw new Error('No deviceId in msg.deviceId')
-            deviceId = msg.deviceId
+          let deviceId =
+            node.config.choiceId
+
+          if (
+            node.config.choiceId ===
+            'overrideDevice'
+          ) {
+            if (!msg.deviceId) {
+              throw new Error(
+                'No deviceId in msg.deviceId'
+              )
+            }
+
+            deviceId =
+              msg.deviceId
           }
+
           if (msg.topic) {
-            msg.payload = await node.server.dirigeraClient.setDevice(deviceId, msg.topic, msg.payload)
+            // Schreiben weiterhin ausschließlich auf das
+            // ausgewählte Outlet, beispielsweise isOn.
+            msg.payload =
+              await node.server.dirigeraClient.setDevice(
+                deviceId,
+                msg.topic,
+                msg.payload
+              )
+
+            node.status({
+              fill: 'green',
+              shape: 'dot',
+              text: 'command sent'
+            })
           } else {
-            msg.payload = await node.server.dirigeraClient.getDevice(deviceId)
-            msg.availableTopics = msg.payload.capabilities.canReceive
+            // Alle Geräte frisch abrufen, damit Outlet und
+            // electricalSensor im selben Datensatz stehen.
+            const devices =
+              await node.server.dirigeraClient.getDevice(
+                null,
+                true
+              )
+
+            const selectedDevice =
+              devices.find(
+                device =>
+                  device.id === deviceId ||
+                  device.attributes?.customName ===
+                    deviceId
+              )
+
+            if (!selectedDevice) {
+              throw new Error(
+                'Device Id ' +
+                deviceId +
+                ' not found'
+              )
+            }
+
+            msg.payload =
+              selectedDevice
+
+            const isOutlet =
+              selectedDevice.type === 'outlet' ||
+              selectedDevice.deviceType ===
+                'outlet'
+
+            let electricalSensor = null
+
+            if (
+              isOutlet &&
+              selectedDevice.relationId
+            ) {
+              electricalSensor =
+                devices.find(
+                  device =>
+                    device.id !==
+                      selectedDevice.id &&
+                    device.relationId ===
+                      selectedDevice.relationId &&
+                    device.deviceType ===
+                      'electricalSensor'
+                ) || null
+            }
+
+            if (electricalSensor) {
+              const attributes =
+                electricalSensor.attributes || {}
+
+              msg.payload = {
+                ...selectedDevice,
+
+                energy: {
+                  sensorId:
+                    electricalSensor.id,
+
+                  relationId:
+                    electricalSensor.relationId ||
+                    null,
+
+                  isReachable:
+                    electricalSensor.isReachable ===
+                    true,
+
+                  lastSeen:
+                    electricalSensor.lastSeen ||
+                    null,
+
+                  currentActivePower:
+                    attributes.currentActivePower ??
+                    null,
+
+                  currentAmps:
+                    attributes.currentAmps ??
+                    null,
+
+                  currentVoltage:
+                    attributes.currentVoltage ??
+                    null,
+
+                  energyConsumedAtLastReset:
+                    attributes
+                      .energyConsumedAtLastReset ??
+                    null,
+
+                  timeOfLastEnergyReset:
+                    attributes
+                      .timeOfLastEnergyReset ||
+                    null,
+
+                  totalEnergyConsumed:
+                    attributes
+                      .totalEnergyConsumed ??
+                    null,
+
+                  totalEnergyConsumedLastUpdated:
+                    attributes
+                      .totalEnergyConsumedLastUpdated ||
+                    null
+                }
+              }
+
+              msg.energyAvailable = true
+
+              msg.energySensorId =
+                electricalSensor.id
+
+              msg.availableReadings = [
+                'currentActivePower',
+                'currentAmps',
+                'currentVoltage',
+                'energyConsumedAtLastReset',
+                'timeOfLastEnergyReset',
+                'totalEnergyConsumed',
+                'totalEnergyConsumedLastUpdated'
+              ]
+
+              const power =
+                attributes.currentActivePower
+
+              const energy =
+                attributes.totalEnergyConsumed
+
+              node.status({
+                fill: 'green',
+                shape: 'dot',
+                text:
+                  String(power ?? '?') +
+                  ' W | ' +
+                  String(energy ?? '?') +
+                  ' kWh'
+              })
+            } else {
+              msg.energyAvailable = false
+              msg.energySensorId = null
+              msg.availableReadings = []
+
+              // Veralteten Status "waiting for DIRIGERA"
+              // nach erfolgreichem Lesen überschreiben.
+              node.status({
+                fill: 'green',
+                shape: 'dot',
+                text: 'state read'
+              })
+            }
+
+            msg.availableTopics =
+              selectedDevice
+                .capabilities
+                ?.canReceive || []
           }
+
           send(msg)
         } else {
           let roomId = node.config.choiceId
