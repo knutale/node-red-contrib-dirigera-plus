@@ -1,6 +1,6 @@
 {
-  "name": "node-red-contrib-dirigera-plus",
-  "version": "1.0.0",
+  "name": "@knutale/node-red-contrib-dirigera-plus",
+  "version": "1.0.0-fork.1",
   "description": "Node-RED nodes for the IKEA DIRIGERA hub: control devices/rooms/scenes and receive live hub events (motion, buttons, open/close, state changes) via websocket.",
   "keywords": [
     "node-red",
@@ -44,15 +44,15 @@
     "LICENSE"
   ],
   "bugs": {
-    "url": "https://github.com/xbln/node-red-contrib-dirigera-plus/issues"
+    "url": "https://github.com/knutale/node-red-contrib-dirigera-plus/issues"
   },
-  "homepage": "https://github.com/xbln/node-red-contrib-dirigera-plus#readme",
+  "homepage": "https://github.com/knutale/node-red-contrib-dirigera-plus#readme",
   "dependencies": {
     "node-dirigera-promise": "^0.6.0",
     "ws": "^8.18.0"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/xbln/node-red-contrib-dirigera-plus.git"
+    "url": "git+https://github.com/knutale/node-red-contrib-dirigera-plus.git"
   }
 }

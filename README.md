@@ -1,4 +1,10 @@
-# node-red-contrib-dirigera-plus
+# @knutale/node-red-contrib-dirigera-plus
+
+> **Fork.** Based on
+> [`node-red-contrib-dirigera-plus`](https://github.com/xbln/node-red-contrib-dirigera-plus)
+> by xbln, with energy readings for IKEA GRILLPLATS plugs. See the
+> [changelog](CHANGELOG.md) for the differences. The package has its own name, so
+> the Node-RED palette does not replace it with the original.
 
 Node-RED nodes for the **IKEA DIRIGERA** smart-home hub.
 
@@ -35,20 +41,19 @@ dedicated event node for exactly that, without polling.
 
 ## Installation
 
-From the Node-RED editor: **Menu → Manage palette → Install** and search for
-`node-red-contrib-dirigera-plus`.
-
-Or from the command line in your Node-RED user directory (usually `~/.node-red`):
+This fork is not published on npm, so it cannot be installed from the palette.
+Run this in your Node-RED user directory (usually `~/.node-red`):
 
 ```bash
-npm install node-red-contrib-dirigera-plus
+npm install https://github.com/knutale/node-red-contrib-dirigera-plus/archive/refs/heads/grillplats-energiewerte.tar.gz
 ```
 
 Then restart Node-RED and reload the editor in your browser.
 
 > If you previously had `node-red-contrib-dirigera` installed, uninstall it
 > first to avoid two palettes registering the same `dirigera` node type:
-> `npm remove node-red-contrib-dirigera`.
+> `npm remove node-red-contrib-dirigera`. The same applies to the original
+> `node-red-contrib-dirigera-plus`.
 
 ---
 

@@ -20,6 +20,8 @@ This fork brings the two together.
 - The node status shows the current power and total energy of the plug.
 
 ### Changed
+- The package is now called `@knutale/node-red-contrib-dirigera-plus`, so the
+  Node-RED palette does not replace the fork with the original.
 - An `electricalSensor` that belongs to an outlet is no longer listed as a
   separate device in the dropdown.
 - Messages arriving while Node-RED starts now wait for the login to the hub
